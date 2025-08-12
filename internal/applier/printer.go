@@ -1,12 +1,9 @@
 package applier
 
 import (
-	"encoding/json"
 	"fmt"
-	"os"
+	"io"
 	"sync"
-
-	log "github.com/sirupsen/logrus"
 
 	"github.com/skeema/mybase"
 	"github.com/skeema/skeema/internal/tengo"
@@ -32,6 +29,12 @@ type DetailPrinter interface {
 	SetDiff(diff *tengo.SchemaDiff)
 }
 
+// Writer is an interface for printers that can change their output writer.
+type Writer interface {
+	Printer
+	SetWriter(w io.Writer)
+}
+
 // standardPrinter displays full output for each statement.
 type standardPrinter struct {
 	lastStdoutInstance  string
@@ -47,12 +50,6 @@ type standardPrinter struct {
 type instanceDiffPrinter struct {
 	seenInstance map[string]bool
 	m            sync.Mutex
-}
-
-type jsonDiffPrinter struct {
-	diff  *tengo.SchemaDiff
-	diffs []string
-	m     sync.Mutex
 }
 
 // NewPrinter returns a standard printer (displaying all generated SQL), unless
@@ -120,42 +117,5 @@ func (idp *instanceDiffPrinter) Print(stmt PlannedStatement) {
 	if !idp.seenInstance[instString] {
 		fmt.Println(instString)
 		idp.seenInstance[instString] = true
-	}
-}
-
-func (jp *jsonDiffPrinter) Print(stmt PlannedStatement) {
-	jp.m.Lock()
-	defer jp.m.Unlock()
-	// cs := stmt.ClientState()
-	jp.diffs = append(jp.diffs, stmt.Statement())
-}
-
-func (jp *jsonDiffPrinter) SetDiff(diff *tengo.SchemaDiff) {
-	jp.m.Lock()
-	defer jp.m.Unlock()
-	jp.diff = diff
-}
-
-func (jp *jsonDiffPrinter) Finish(t *Target) {
-	jp.m.Lock()
-	defer func() {
-		// Reset the state of the jsonDiffPrinter
-		jp.diffs = nil
-		jp.m.Unlock()
-	}()
-
-	e := json.NewEncoder(os.Stdout)
-	e.SetIndent("", "  ")
-	err := e.Encode(
-		&struct {
-			Diff       *tengo.SchemaDiff `json:"diff,omitempty"`
-			Statements []string          `json:"statements,omitempty"`
-		}{
-			jp.diff,
-			jp.diffs,
-		},
-	)
-	if err != nil {
-		log.Fatalf("json diff encoding failed: %v", err)
 	}
 }
